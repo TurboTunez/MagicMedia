@@ -1,0 +1,395 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>KIT TRAILER GENERATOR</title>
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <style>
+    :root {
+      --bg: #090909;
+      --panel: #131313;
+      --border: #242424;
+      --text: #f5f5f5;
+      --muted: #8a8a8a;
+      --accent: #ffffff;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; font-family: -apple-system, BlinkMacSystemFont, "Helvetica Neue", sans-serif; }
+    body { background: var(--bg); color: var(--text); padding: 14px; max-width: 480px; margin: 0 auto; }
+    h1 { font-size: 13px; letter-spacing: 2px; text-transform: uppercase; margin-bottom: 12px; color: var(--muted); }
+    .card { background: var(--panel); border: 1px solid var(--border); padding: 12px; margin-bottom: 12px; }
+    .row { display: flex; gap: 8px; margin-bottom: 8px; }
+    input[type="text"], select {
+      width: 100%; background: #000; border: 1px solid var(--border); color: var(--text);
+      padding: 10px; font-size: 14px; outline: none;
+    }
+    button {
+      background: var(--accent); color: #000; border: none; padding: 11px 14px;
+      font-weight: 800; font-size: 12px; text-transform: uppercase; letter-spacing: 1px; cursor: pointer;
+    }
+    button.secondary { background: #1c1c1c; color: var(--text); border: 1px solid var(--border); }
+    button:disabled { opacity: 0.45; }
+    label { display: block; font-size: 11px; text-transform: uppercase; letter-spacing: 1px; color: var(--muted); margin: 9px 0 4px; }
+    label:first-child { margin-top: 0; }
+    input[type="file"] { font-size: 12px; color: var(--muted); width: 100%; }
+    .canvas-wrap { display: flex; justify-content: center; background: #000; border: 1px solid var(--border); padding: 8px; margin-bottom: 12px; }
+    canvas { max-width: 100%; max-height: 450px; background: #000; }
+    #status { font-size: 12px; color: #b0b0b0; margin-top: 6px; min-height: 16px; }
+  </style>
+</head>
+<body>
+  <h1>Trailer Generator</h1>
+
+  <!-- 1. PAIR WITH MAC APP -->
+  <div class="card">
+    <label>Load From Mac App (Pairing Code)</label>
+    <div class="row">
+      <input type="text" id="codeInput" placeholder="e.g. K7X2" maxlength="8" />
+      <button onclick="loadFromSupabase()">Load</button>
+    </div>
+    <div id="status">Ready.</div>
+  </div>
+
+  <!-- 2. LIVE CANVAS STAGE -->
+  <div class="canvas-wrap">
+    <canvas id="stage" width="1080" height="1920"></canvas>
+  </div>
+
+  <!-- 3. CUSTOMIZATION -->
+  <div class="card">
+    <label>Aspect Ratio</label>
+    <select id="aspectSelect" onchange="updateAspect()">
+      <option value="9:16">9:16 Vertical (Reels / TikTok / Shorts)</option>
+      <option value="1:1">1:1 Square (Feed / Beatstars)</option>
+    </select>
+
+    <label>Kit / Release Title</label>
+    <input type="text" id="titleInput" value="COLD KILLA DRUMS" oninput="drawFrame()" />
+
+    <label>Tagline / Drop Label</label>
+    <input type="text" id="subInput" value="OUT NOW" oninput="drawFrame()" />
+
+    <label>Background Layer</label>
+    <select id="bgMode" onchange="drawFrame()">
+      <option value="bars">Audio Bars + Dark Vignette</option>
+      <option value="pulse">Radial Pulse Glow</option>
+      <option value="grid">Moving Wireframe Grid</option>
+      <option value="custom">Custom Uploaded Video / Image</option>
+    </select>
+
+    <label>Custom Background Video or Image (Optional)</label>
+    <input type="file" id="bgFile" accept="video/*,image/*" onchange="handleBgUpload(event)" />
+
+    <label>Cover Art (Optional Override)</label>
+    <input type="file" id="coverFile" accept="image/*" onchange="handleCoverUpload(event)" />
+
+    <label>Preview Audio (Optional Override)</label>
+    <input type="file" id="audioFile" accept="audio/*" onchange="handleAudioUpload(event)" />
+  </div>
+
+  <!-- 4. PREVIEW & EXPORT -->
+  <div class="row">
+    <button class="secondary" style="flex:1" onclick="togglePlay()" id="playBtn">Play Preview</button>
+    <button style="flex:1" onclick="exportTrailer()" id="exportBtn">Export Clip</button>
+  </div>
+
+  <script>
+    const SUPABASE_URL = "https://dqqpojcdfcuioswwmytp.supabase.co";
+    const SUPABASE_ANON_KEY = "sb_publishable_zTMLY1rc5WqEr39-jERbwg_tn2OjXde";
+    const sb = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
+
+    const canvas = document.getElementById("stage");
+    const ctx = canvas.getContext("2d");
+    const statusEl = document.getElementById("status");
+
+    let coverImg = null;
+    let customBgImg = null;
+    let customBgVideo = null;
+    let audioEl = new Audio();
+    audioEl.crossOrigin = "anonymous";
+
+    let audioCtx = null;
+    let analyser = null;
+    let freqData = null;
+    let mediaSource = null;
+    let exportDest = null;
+
+    let isPlaying = false;
+    let animId = null;
+    const startTime = performance.now();
+
+    window.addEventListener("DOMContentLoaded", () => {
+      const code = new URLSearchParams(window.location.search).get("code");
+      if (code) {
+        document.getElementById("codeInput").value = code.toUpperCase();
+        loadFromSupabase();
+      }
+      drawFrame();
+    });
+
+    function setupAudioGraph() {
+      if (audioCtx || !audioEl.src) return;
+      const AudioContextClass = window.AudioContext || window.webkitAudioContext;
+      audioCtx = new AudioContextClass();
+      analyser = audioCtx.createAnalyser();
+      analyser.fftSize = 128;
+      freqData = new Uint8Array(analyser.frequencyBinCount);
+
+      mediaSource = audioCtx.createMediaElementSource(audioEl);
+      exportDest = audioCtx.createMediaStreamDestination();
+
+      mediaSource.connect(analyser);
+      analyser.connect(audioCtx.destination);
+      analyser.connect(exportDest);
+    }
+
+    function getAudioEnergy() {
+      if (!analyser || !freqData || !isPlaying) return 0;
+      analyser.getByteFrequencyData(freqData);
+      let sum = 0;
+      for (let i = 0; i < freqData.length; i++) sum += freqData[i];
+      return sum / (freqData.length * 255);
+    }
+
+    async function loadFromSupabase() {
+      const code = document.getElementById("codeInput").value.trim().toUpperCase();
+      if (!code) return;
+      statusEl.textContent = "Loading kit " + code + "...";
+
+      const { data, error } = await sb
+        .from("trailer_kits")
+        .select("*")
+        .eq("code", code)
+        .single();
+
+      if (error || !data) {
+        statusEl.textContent = "Code not found. Check code or pick files manually.";
+        return;
+      }
+
+      document.getElementById("titleInput").value = data.title || "DRUM KIT";
+      if (data.cover_url) loadCoverFromUrl(data.cover_url);
+      if (data.audio_url) {
+        audioEl.src = data.audio_url;
+        audioEl.load();
+      }
+      statusEl.textContent = "Loaded: " + data.title;
+    }
+
+    function loadCoverFromUrl(url) {
+      const img = new Image();
+      img.crossOrigin = "anonymous";
+      img.onload = () => { coverImg = img; drawFrame(); };
+      img.src = url;
+    }
+
+    function handleCoverUpload(e) {
+      const file = e.target.files[0];
+      if (file) loadCoverFromUrl(URL.createObjectURL(file));
+    }
+
+    function handleAudioUpload(e) {
+      const file = e.target.files[0];
+      if (!file) return;
+      audioEl.src = URL.createObjectURL(file);
+      audioEl.load();
+      statusEl.textContent = "Audio ready: " + file.name;
+    }
+
+    function handleBgUpload(e) {
+      const file = e.target.files[0];
+      if (!file) return;
+      const url = URL.createObjectURL(file);
+      document.getElementById("bgMode").value = "custom";
+      if (file.type.startsWith("video/")) {
+        customBgImg = null;
+        customBgVideo = document.createElement("video");
+        customBgVideo.src = url;
+        customBgVideo.loop = true;
+        customBgVideo.muted = true;
+        customBgVideo.playsInline = true;
+        customBgVideo.play();
+      } else {
+        customBgVideo = null;
+        const img = new Image();
+        img.onload = () => { customBgImg = img; drawFrame(); };
+        img.src = url;
+      }
+    }
+
+    function updateAspect() {
+      const isSquare = document.getElementById("aspectSelect").value === "1:1";
+      canvas.width = 1080;
+      canvas.height = isSquare ? 1080 : 1920;
+      drawFrame();
+    }
+
+    function drawFrame() {
+      const w = canvas.width;
+      const h = canvas.height;
+      const t = (performance.now() - startTime) / 1000;
+      const energy = getAudioEnergy();
+      const bgMode = document.getElementById("bgMode").value;
+
+      ctx.fillStyle = "#080808";
+      ctx.fillRect(0, 0, w, h);
+
+      if (bgMode === "custom" && customBgVideo && customBgVideo.readyState >= 2) {
+        ctx.drawImage(customBgVideo, 0, 0, w, h);
+        ctx.fillStyle = "rgba(0,0,0,0.48)";
+        ctx.fillRect(0, 0, w, h);
+      } else if (bgMode === "custom" && customBgImg) {
+        ctx.drawImage(customBgImg, 0, 0, w, h);
+        ctx.fillStyle = "rgba(0,0,0,0.48)";
+        ctx.fillRect(0, 0, w, h);
+      } else if (bgMode === "grid") {
+        ctx.strokeStyle = "#222";
+        ctx.lineWidth = 2;
+        const step = 90;
+        const offset = (t * 45) % step;
+        for (let x = 0; x < w; x += step) {
+          ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, h); ctx.stroke();
+        }
+        for (let y = offset; y < h; y += step) {
+          ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(w, y); ctx.stroke();
+        }
+      } else if (bgMode === "pulse") {
+        const radius = 320 + energy * 240;
+        const grad = ctx.createRadialGradient(w / 2, h * 0.42, 30, w / 2, h * 0.42, radius * 1.6);
+        grad.addColorStop(0, "#2b2b2b");
+        grad.addColorStop(1, "#050505");
+        ctx.fillStyle = grad;
+        ctx.fillRect(0, 0, w, h);
+      } else {
+        if (freqData && isPlaying) {
+          const barCount = 32;
+          const totalW = w * 0.72;
+          const startX = (w - totalW) / 2;
+          const gap = totalW / barCount;
+          const baseY = h * 0.76;
+          ctx.fillStyle = "#2b2b2b";
+          for (let i = 0; i < barCount; i++) {
+            const val = (freqData[i] || 0) / 255;
+            const barH = Math.max(10, val * 160);
+            ctx.fillRect(startX + i * gap, baseY - barH / 2, gap * 0.65, barH);
+          }
+        }
+      }
+
+      const baseSize = Math.min(w * 0.66, 700);
+      const scale = 1 + energy * 0.05;
+      const artSize = baseSize * scale;
+      const artX = (w - artSize) / 2;
+      const artY = h * 0.22 + (baseSize - artSize) / 2;
+
+      ctx.fillStyle = "#1a1a1a";
+      ctx.fillRect(artX - 8, artY - 8, artSize + 16, artSize + 16);
+
+      if (coverImg) {
+        ctx.drawImage(coverImg, artX, artY, artSize, artSize);
+      } else {
+        ctx.fillStyle = "#111";
+        ctx.fillRect(artX, artY, artSize, artSize);
+        ctx.fillStyle = "#555";
+        ctx.font = "bold 36px sans-serif";
+        ctx.textAlign = "center";
+        ctx.fillText("COVER ART", w / 2, artY + artSize / 2);
+      }
+
+      const title = document.getElementById("titleInput").value.toUpperCase();
+      const sub = document.getElementById("subInput").value.toUpperCase();
+      const textAnchorY = artY + artSize + 95;
+
+      ctx.fillStyle = "#ffffff";
+      ctx.textAlign = "center";
+      ctx.font = "900 62px sans-serif";
+      ctx.fillText(title, w / 2, textAnchorY, w - 100);
+
+      ctx.fillStyle = "#9a9a9a";
+      ctx.font = "600 32px sans-serif";
+      ctx.fillText(sub, w / 2, textAnchorY + 58, w - 100);
+    }
+
+    function loop() {
+      drawFrame();
+      if (isPlaying) animId = requestAnimationFrame(loop);
+    }
+
+    async function togglePlay() {
+      const btn = document.getElementById("playBtn");
+      if (isPlaying) {
+        isPlaying = false;
+        audioEl.pause();
+        cancelAnimationFrame(animId);
+        btn.textContent = "Play Preview";
+        drawFrame();
+      } else {
+        setupAudioGraph();
+        if (audioCtx && audioCtx.state === "suspended") await audioCtx.resume();
+        isPlaying = true;
+        audioEl.currentTime = 0;
+        audioEl.play().catch(() => {});
+        btn.textContent = "Stop";
+        loop();
+      }
+    }
+
+    async function exportTrailer() {
+      const exportBtn = document.getElementById("exportBtn");
+      exportBtn.disabled = true;
+      exportBtn.textContent = "Recording...";
+      statusEl.textContent = "Recording clip in real time...";
+
+      setupAudioGraph();
+      if (audioCtx && audioCtx.state === "suspended") await audioCtx.resume();
+
+      const canvasStream = canvas.captureStream(30);
+      const tracks = [...canvasStream.getVideoTracks()];
+      if (exportDest && exportDest.stream.getAudioTracks().length > 0) {
+        tracks.push(...exportDest.stream.getAudioTracks());
+      }
+      const combinedStream = new MediaStream(tracks);
+
+      const mimeType = MediaRecorder.isTypeSupported("video/mp4")
+        ? "video/mp4"
+        : "video/webm";
+      const recorder = new MediaRecorder(combinedStream, { mimeType });
+      const chunks = [];
+
+      recorder.ondataavailable = (e) => { if (e.data.size > 0) chunks.push(e.data); };
+      recorder.onstop = () => {
+        const blob = new Blob(chunks, { type: mimeType });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement("a");
+        a.href = url;
+        const safeTitle = (document.getElementById("titleInput").value || "trailer").replace(/[^a-z0-9_-]/gi, "_");
+        a.download = safeTitle + (mimeType === "video/mp4" ? ".mp4" : ".webm");
+        a.click();
+
+        exportBtn.disabled = false;
+        exportBtn.textContent = "Export Clip";
+        statusEl.textContent = "Saved! Check your phone's Downloads or Files app.";
+        isPlaying = false;
+        document.getElementById("playBtn").textContent = "Play Preview";
+        cancelAnimationFrame(animId);
+      };
+
+      isPlaying = true;
+      document.getElementById("playBtn").textContent = "Stop";
+      audioEl.currentTime = 0;
+      audioEl.play().catch(() => {});
+      loop();
+      recorder.start();
+
+      const durationMs = (audioEl.duration && isFinite(audioEl.duration))
+        ? Math.min(audioEl.duration * 1000, 15000)
+        : 10000;
+
+      setTimeout(() => {
+        if (recorder.state !== "inactive") recorder.stop();
+        audioEl.pause();
+      }, durationMs);
+    }
+  </script>
+</body>
+</html>
