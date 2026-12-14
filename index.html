@@ -3,12 +3,12 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
-  <title>KIT TRAILER GENERATOR</title>
+  <title>KIT TRAILER GENERATOR // SEQUENCE FX</title>
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
   <style>
     :root {
-      --bg: #090909;
-      --panel: #131313;
+      --bg: #080808;
+      --panel: #121212;
       --border: #242424;
       --text: #f5f5f5;
       --muted: #8a8a8a;
@@ -17,37 +17,57 @@
     * { box-sizing: border-box; margin: 0; padding: 0; font-family: -apple-system, BlinkMacSystemFont, "Helvetica Neue", sans-serif; }
     body { background: var(--bg); color: var(--text); padding: 14px; max-width: 480px; margin: 0 auto; }
     h1 { font-size: 13px; letter-spacing: 2px; text-transform: uppercase; margin-bottom: 12px; color: var(--muted); }
+    h2 { font-size: 11px; letter-spacing: 1.5px; text-transform: uppercase; color: #ddd; margin: 12px 0 8px; padding-top: 10px; border-top: 1px solid var(--border); }
+    h2:first-child { margin-top: 0; padding-top: 0; border-top: none; }
     .card { background: var(--panel); border: 1px solid var(--border); padding: 12px; margin-bottom: 12px; }
-    .row { display: flex; gap: 8px; margin-bottom: 8px; }
+    .row { display: flex; gap: 8px; margin-bottom: 8px; align-items: center; }
+    /* 16px font stops iOS Safari from zooming the page when a field is focused */
     input[type="text"], select {
       width: 100%; background: #000; border: 1px solid var(--border); color: var(--text);
-      padding: 10px; font-size: 14px; outline: none;
+      padding: 10px; font-size: 16px; outline: none; border-radius: 0;
     }
+    input[type="color"] {
+      width: 48px; height: 38px; border: 1px solid var(--border); background: #000; padding: 2px; cursor: pointer; flex-shrink: 0;
+    }
+    .slider-item { margin-bottom: 10px; }
+    .slider-head { display: flex; justify-content: space-between; font-size: 11px; color: #bbb; margin-bottom: 4px; text-transform: uppercase; letter-spacing: 0.6px; }
+    input[type="range"] { width: 100%; accent-color: #ffffff; cursor: pointer; }
     button {
       background: var(--accent); color: #000; border: none; padding: 11px 14px;
       font-weight: 800; font-size: 12px; text-transform: uppercase; letter-spacing: 1px; cursor: pointer;
     }
     button.secondary { background: #1c1c1c; color: var(--text); border: 1px solid var(--border); }
+    button.mini { padding: 6px 8px; font-size: 10px; letter-spacing: 0.5px; }
     button:disabled { opacity: 0.45; }
     label { display: block; font-size: 11px; text-transform: uppercase; letter-spacing: 1px; color: var(--muted); margin: 9px 0 4px; }
     label:first-child { margin-top: 0; }
     input[type="file"] { font-size: 12px; color: var(--muted); width: 100%; }
     .canvas-wrap { display: flex; justify-content: center; background: #000; border: 1px solid var(--border); padding: 8px; margin-bottom: 12px; }
-    canvas { max-width: 100%; max-height: 450px; background: #000; }
+    canvas { max-width: 100%; max-height: 460px; background: #000; }
     #status { font-size: 12px; color: #b0b0b0; margin-top: 6px; min-height: 16px; }
+    .check-row { display: flex; align-items: center; gap: 8px; margin-top: 8px; font-size: 12px; color: #ccc; }
+    .preset-grid { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 10px; }
+    .hint { font-size: 11px; color: var(--muted); margin-top: 4px; }
+    .live-dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: #444; margin-right: 6px; }
+    .live-dot.on { background: #3dff7a; box-shadow: 0 0 8px #3dff7a; }
   </style>
 </head>
 <body>
-  <h1>Trailer Generator</h1>
+  <h1>Trailer Generator // Sequence FX</h1>
 
   <!-- 1. PAIR WITH MAC APP -->
   <div class="card">
     <label>Load From Mac App (Pairing Code)</label>
     <div class="row">
-      <input type="text" id="codeInput" placeholder="e.g. K7X2" maxlength="8" />
+      <input type="text" id="codeInput" placeholder="e.g. K7X2QM" maxlength="10" autocapitalize="characters" autocomplete="off" />
       <button onclick="loadFromSupabase()">Load</button>
     </div>
+    <div class="row" style="margin-bottom:0">
+      <button class="secondary mini" onclick="copyShareLink()">Copy Share Link</button>
+      <span style="font-size:11px;color:var(--muted)"><span class="live-dot" id="liveDot"></span><span id="liveText">Not synced</span></span>
+    </div>
     <div id="status">Ready.</div>
+    <div class="hint" id="compat"></div>
   </div>
 
   <!-- 2. LIVE CANVAS STAGE -->
@@ -55,8 +75,9 @@
     <canvas id="stage" width="1080" height="1920"></canvas>
   </div>
 
-  <!-- 3. CUSTOMIZATION -->
+  <!-- 3. FULL FX & SEQUENCE RACK -->
   <div class="card">
+    <h2>Format & Titles</h2>
     <label>Aspect Ratio</label>
     <select id="aspectSelect" onchange="updateAspect()">
       <option value="9:16">9:16 Vertical (Reels / TikTok / Shorts)</option>
@@ -69,21 +90,127 @@
     <label>Tagline / Drop Label</label>
     <input type="text" id="subInput" value="OUT NOW" oninput="drawFrame()" />
 
-    <label>Background Layer</label>
-    <select id="bgMode" onchange="drawFrame()">
-      <option value="bars">Audio Bars + Dark Vignette</option>
-      <option value="pulse">Radial Pulse Glow</option>
-      <option value="grid">Moving Wireframe Grid</option>
-      <option value="custom">Custom Uploaded Video / Image</option>
+    <h2>Sequence Mode (Multi-Card Cycle)</h2>
+    <div class="check-row" style="margin-top: 2px; margin-bottom: 8px;">
+      <input type="checkbox" id="seqToggle" onchange="drawFrame()" />
+      <span>Enable Sequence Mode (Cycle Title Cards)</span>
+    </div>
+
+    <label>Sequence Cards (Separate With | )</label>
+    <input
+      type="text"
+      id="seqInput"
+      value="HARD KICKS | CRISP SNARES | DIRTY 808S | OUT NOW"
+      oninput="drawFrame()"
+    />
+    <div class="hint">Each section separated by | becomes a card in the trailer sequence.</div>
+
+    <label>Card Duration</label>
+    <select id="seqSpeed" onchange="drawFrame()">
+      <option value="1500">1.5s Fast Cut</option>
+      <option value="2500" selected>2.5s Standard</option>
+      <option value="3500">3.5s Slow</option>
+      <option value="5000">5.0s Showcase</option>
     </select>
 
-    <label>Custom Background Video or Image (Optional)</label>
+    <div class="check-row">
+      <input type="checkbox" id="seqFlashToggle" checked />
+      <span>Flash & Zoom Snap on Card Switch</span>
+    </div>
+
+    <h2>Scene & Lighting</h2>
+    <label>Scene Mode + Tint</label>
+    <div class="row">
+      <select id="fxMode" onchange="drawFrame()">
+        <option value="spotlight">Stage Spotlight + Floating Dust</option>
+        <option value="vhs">90s VHS + Bass RGB Glitch</option>
+        <option value="rim">Rim Glow + Spectrum Bars</option>
+        <option value="strobeGrid">Laser Grid + Strobe</option>
+        <option value="vinyl">Spinning Vinyl + Glow</option>
+        <option value="custom">Custom Background Video / Image</option>
+      </select>
+      <input type="color" id="glowColor" value="#ffaa33" title="Lighting Tint" oninput="drawFrame()" />
+    </div>
+
+    <h2>Transient Zoom Bursts & Flash Cuts</h2>
+    <div class="slider-item">
+      <div class="slider-head"><span>Transient Punch (Zoom & Flash)</span><span id="trnVal">120%</span></div>
+      <input type="range" id="trnSlider" min="0" max="200" value="120" oninput="syncSliders(); drawFrame();" />
+    </div>
+    <div class="check-row">
+      <input type="checkbox" id="flashCutToggle" checked />
+      <span>Quick Flash Cuts on Drum Transients</span>
+    </div>
+    <div class="check-row">
+      <input type="checkbox" id="zoomBurstToggle" checked />
+      <span>Zoom Burst Snap on Drum Transients</span>
+    </div>
+
+    <h2>Color Grade, Sharpness & Filters</h2>
+    <div class="preset-grid">
+      <button type="button" class="secondary mini" onclick="applyPreset('raw90s')">Raw 90s</button>
+      <button type="button" class="secondary mini" onclick="applyPreset('noir')">Noir Contrast</button>
+      <button type="button" class="secondary mini" onclick="applyPreset('warmTape')">Warm Tape</button>
+      <button type="button" class="secondary mini" onclick="applyPreset('neon')">Toxic Neon</button>
+      <button type="button" class="secondary mini" onclick="applyPreset('bleach')">Bleach Bypass</button>
+      <button type="button" class="secondary mini" onclick="applyPreset('reset')">Reset FX</button>
+    </div>
+
+    <div class="slider-item">
+      <div class="slider-head"><span>Saturation</span><span id="satVal">115%</span></div>
+      <input type="range" id="satSlider" min="0" max="240" value="115" oninput="syncSliders(); drawFrame();" />
+    </div>
+
+    <div class="slider-item">
+      <div class="slider-head"><span>Contrast</span><span id="conVal">115%</span></div>
+      <input type="range" id="conSlider" min="50" max="220" value="115" oninput="syncSliders(); drawFrame();" />
+    </div>
+
+    <div class="slider-item">
+      <div class="slider-head"><span>Brightness</span><span id="briVal">100%</span></div>
+      <input type="range" id="briSlider" min="50" max="160" value="100" oninput="syncSliders(); drawFrame();" />
+    </div>
+
+    <div class="slider-item">
+      <div class="slider-head"><span>Sharpness (Edge Punch)</span><span id="shpVal">40%</span></div>
+      <input type="range" id="shpSlider" min="0" max="100" value="40" oninput="syncSliders(); drawFrame();" />
+    </div>
+
+    <div class="slider-item">
+      <div class="slider-head"><span>Hue Shift</span><span id="hueVal">0°</span></div>
+      <input type="range" id="hueSlider" min="-180" max="180" value="0" oninput="syncSliders(); drawFrame();" />
+    </div>
+
+    <div class="slider-item">
+      <div class="slider-head"><span>Sepia / Warmth</span><span id="sepVal">10%</span></div>
+      <input type="range" id="sepSlider" min="0" max="100" value="10" oninput="syncSliders(); drawFrame();" />
+    </div>
+
+    <div class="slider-item">
+      <div class="slider-head"><span>Bass Hit Intensity</span><span id="bassVal">100%</span></div>
+      <input type="range" id="bassSlider" min="0" max="200" value="100" oninput="syncSliders(); drawFrame();" />
+    </div>
+
+    <div class="check-row">
+      <input type="checkbox" id="strobeToggle" checked />
+      <span>Bass-Hit Strobe Flash & Camera Shake</span>
+    </div>
+    <div class="check-row">
+      <input type="checkbox" id="grainToggle" checked />
+      <span>35mm Film Grain & Vignette</span>
+    </div>
+
+    <h2>Media Layers</h2>
+    <label>Custom Background Video or Image</label>
     <input type="file" id="bgFile" accept="video/*,image/*" onchange="handleBgUpload(event)" />
 
-    <label>Cover Art (Optional Override)</label>
+    <label>Light Leak / Smoke Overlay Video (Screen Blend)</label>
+    <input type="file" id="leakFile" accept="video/*" onchange="handleLeakUpload(event)" />
+
+    <label>Cover Art Override</label>
     <input type="file" id="coverFile" accept="image/*" onchange="handleCoverUpload(event)" />
 
-    <label>Preview Audio (Optional Override)</label>
+    <label>Preview Audio Override</label>
     <input type="file" id="audioFile" accept="audio/*" onchange="handleAudioUpload(event)" />
   </div>
 
@@ -98,15 +225,24 @@
     const SUPABASE_ANON_KEY = "sb_publishable_zTMLY1rc5WqEr39-jERbwg_tn2OjXde";
     const sb = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
 
-    const canvas = document.getElementById("stage");
+    const $ = (id) => document.getElementById(id);
+    const canvas = $("stage");
     const ctx = canvas.getContext("2d");
-    const statusEl = document.getElementById("status");
+    const statusEl = $("status");
+
+    // Safari (iOS) does not support ctx.filter, so color grading needs a fallback there.
+    const FILTER_OK = "filter" in CanvasRenderingContext2D.prototype;
+
+    const sharpCanvas = document.createElement("canvas");
+    const sharpCtx = sharpCanvas.getContext("2d");
 
     let coverImg = null;
     let customBgImg = null;
     let customBgVideo = null;
+    let leakVideo = null;
     let audioEl = new Audio();
     audioEl.crossOrigin = "anonymous";
+    audioEl.preload = "auto";
 
     let audioCtx = null;
     let analyser = null;
@@ -116,17 +252,96 @@
 
     let isPlaying = false;
     let animId = null;
-    const startTime = performance.now();
+    let playStart = 0; // set every time playback starts so sequence cards begin at card 1
+
+    let prevLowEnergy = 0;
+    let transientImpulse = 0;
+    let flashCutAlpha = 0;
+    let lastTransientTime = 0;
+    let lastCardIndex = -1;
+
+    // live sync state
+    let currentCode = null;
+    let rtChannel = null;
+    let lastCoverUrl = "";
+    let lastAudioUrl = "";
+
+    // export state
+    let activeRecorder = null;
+    let exportTimer = null;
+
+    const particles = Array.from({ length: 48 }, () => ({
+      x: Math.random(),
+      y: Math.random(),
+      r: 1.5 + Math.random() * 3.5,
+      speedY: 0.015 + Math.random() * 0.03,
+      drift: Math.random() * Math.PI * 2
+    }));
+
+    const grainCanvas = document.createElement("canvas");
+    grainCanvas.width = 180;
+    grainCanvas.height = 180;
+    const gCtx = grainCanvas.getContext("2d");
+    function refreshGrain() {
+      const imgData = gCtx.createImageData(180, 180);
+      const d = imgData.data;
+      for (let i = 0; i < d.length; i += 4) {
+        const v = Math.random() * 255;
+        d[i] = v; d[i + 1] = v; d[i + 2] = v; d[i + 3] = 24;
+      }
+      gCtx.putImageData(imgData, 0, 0);
+    }
+    refreshGrain();
+
+    function syncSliders() {
+      $("trnVal").textContent = $("trnSlider").value + "%";
+      $("satVal").textContent = $("satSlider").value + "%";
+      $("conVal").textContent = $("conSlider").value + "%";
+      $("briVal").textContent = $("briSlider").value + "%";
+      $("shpVal").textContent = $("shpSlider").value + "%";
+      $("hueVal").textContent = $("hueSlider").value + "°";
+      $("sepVal").textContent = $("sepSlider").value + "%";
+      $("bassVal").textContent = $("bassSlider").value + "%";
+    }
+
+    function applyPreset(name) {
+      const setVals = (sat, con, bri, shp, hue, sep, tint, mode, trn) => {
+        $("satSlider").value = sat;
+        $("conSlider").value = con;
+        $("briSlider").value = bri;
+        $("shpSlider").value = shp;
+        $("hueSlider").value = hue;
+        $("sepSlider").value = sep;
+        if (tint) $("glowColor").value = tint;
+        if (mode) $("fxMode").value = mode;
+        if (trn !== undefined) $("trnSlider").value = trn;
+        syncSliders();
+        drawFrame();
+      };
+
+      if (name === "raw90s") setVals(125, 130, 98, 70, -8, 22, "#ffaa33", "vhs", 135);
+      else if (name === "noir") setVals(15, 155, 95, 80, 0, 15, "#ffffff", "rim", 110);
+      else if (name === "warmTape") setVals(135, 110, 104, 45, 12, 38, "#ff7b29", "spotlight", 100);
+      else if (name === "neon") setVals(200, 135, 105, 65, 145, 0, "#38f8ff", "strobeGrid", 150);
+      else if (name === "bleach") setVals(45, 145, 112, 75, 0, 20, "#e5e5e5", "spotlight", 125);
+      else setVals(100, 100, 100, 0, 0, 0, "#ffaa33", "spotlight", 100);
+    }
 
     window.addEventListener("DOMContentLoaded", () => {
+      syncSliders();
+      if (!FILTER_OK) {
+        $("compat").textContent =
+          "This browser has no canvas filters, so grading is limited to brightness and warmth. Chrome or Firefox give the full color grade.";
+      }
       const code = new URLSearchParams(window.location.search).get("code");
       if (code) {
-        document.getElementById("codeInput").value = code.toUpperCase();
+        $("codeInput").value = code.toUpperCase();
         loadFromSupabase();
       }
       drawFrame();
     });
 
+    // ---------- AUDIO ----------
     function setupAudioGraph() {
       if (audioCtx || !audioEl.src) return;
       const AudioContextClass = window.AudioContext || window.webkitAudioContext;
@@ -143,16 +358,131 @@
       analyser.connect(exportDest);
     }
 
-    function getAudioEnergy() {
-      if (!analyser || !freqData || !isPlaying) return 0;
+    function getActiveCardState(nowMs) {
+      const baseTitle = ($("titleInput").value || "DRUM KIT").toUpperCase();
+      const baseSub = ($("subInput").value || "OUT NOW").toUpperCase();
+      const seqEnabled = $("seqToggle").checked;
+
+      if (!seqEnabled) {
+        lastCardIndex = -1;
+        return { activeTitle: baseTitle, activeSub: baseSub, cardLabel: "" };
+      }
+
+      const rawCards = $("seqInput").value
+        .split("|")
+        .map(s => s.trim().toUpperCase())
+        .filter(Boolean);
+
+      if (rawCards.length === 0) {
+        return { activeTitle: baseTitle, activeSub: baseSub, cardLabel: "" };
+      }
+
+      const intervalMs = Number($("seqSpeed").value) || 2500;
+      const elapsed = isPlaying ? Math.max(0, nowMs - playStart) : 0;
+      const cardIndex = Math.floor(elapsed / intervalMs) % rawCards.length;
+
+      if (isPlaying && cardIndex !== lastCardIndex) {
+        lastCardIndex = cardIndex;
+        if ($("seqFlashToggle").checked) {
+          transientImpulse = Math.max(transientImpulse, 0.85);
+          flashCutAlpha = Math.max(flashCutAlpha, 0.35);
+        }
+      }
+
+      return {
+        activeTitle: rawCards[cardIndex],
+        activeSub: `${baseTitle} // ${cardIndex + 1}/${rawCards.length}`,
+        cardLabel: `${cardIndex + 1}/${rawCards.length}`
+      };
+    }
+
+    function getAudioMetrics(nowMs) {
+      if (!analyser || !freqData || !isPlaying) {
+        transientImpulse *= 0.82;
+        flashCutAlpha *= 0.72;
+        return { energy: 0, bass: 0, zoomBurst: transientImpulse, flashCut: flashCutAlpha };
+      }
+
       analyser.getByteFrequencyData(freqData);
-      let sum = 0;
-      for (let i = 0; i < freqData.length; i++) sum += freqData[i];
-      return sum / (freqData.length * 255);
+      let total = 0;
+      let bassSum = 0;
+      for (let i = 0; i < freqData.length; i++) {
+        total += freqData[i];
+        if (i < 10) bassSum += freqData[i];
+      }
+
+      const bassMult = Number($("bassSlider").value) / 100;
+      const trnMult = Number($("trnSlider").value) / 100;
+      const bass = Math.min(1, (bassSum / (10 * 255)) * bassMult);
+      const energy = Math.min(1, (total / (freqData.length * 255)) * bassMult);
+
+      const delta = bass - prevLowEnergy;
+      prevLowEnergy = bass;
+
+      if (delta > 0.14 && bass > 0.42 && nowMs - lastTransientTime > 110 && trnMult > 0) {
+        lastTransientTime = nowMs;
+        transientImpulse = Math.min(1, (delta * 3.4) * trnMult);
+        if ($("flashCutToggle").checked) {
+          flashCutAlpha = Math.min(0.65, (delta * 2.4) * trnMult);
+        }
+      } else {
+        transientImpulse *= 0.84;
+        flashCutAlpha *= 0.68;
+      }
+
+      const zoomBurst = $("zoomBurstToggle").checked ? transientImpulse : 0;
+      return { energy, bass, zoomBurst, flashCut: flashCutAlpha };
+    }
+
+    // ---------- SUPABASE: LOAD + LIVE SYNC ----------
+    function setLive(on, text) {
+      $("liveDot").classList.toggle("on", on);
+      $("liveText").textContent = text;
+    }
+
+    // Apply a kit row (from the Mac app) to the page.
+    function applyKit(data, fromLive) {
+      $("titleInput").value = data.title || "DRUM KIT";
+      if (data.tagline) $("subInput").value = data.tagline;
+
+      if (Array.isArray(data.cards) && data.cards.length) {
+        $("seqInput").value = data.cards.join(" | ");
+        $("seqToggle").checked = true;
+      }
+      if (data.accent && /^#[0-9a-f]{6}$/i.test(data.accent)) {
+        $("glowColor").value = data.accent;
+      }
+      if (data.cover_url && data.cover_url !== lastCoverUrl) {
+        lastCoverUrl = data.cover_url;
+        loadCoverFromUrl(data.cover_url);
+      }
+      if (data.audio_url && data.audio_url !== lastAudioUrl) {
+        lastAudioUrl = data.audio_url;
+        if (isPlaying) togglePlay();
+        audioEl.src = data.audio_url;
+        audioEl.load();
+      }
+      statusEl.textContent = (fromLive ? "Updated from app: " : "Loaded: ") + (data.title || "kit");
+      drawFrame();
+    }
+
+    function subscribeToKit(code) {
+      if (rtChannel) { sb.removeChannel(rtChannel); rtChannel = null; }
+      rtChannel = sb
+        .channel("kit-" + code)
+        .on(
+          "postgres_changes",
+          { event: "*", schema: "public", table: "trailer_kits", filter: `code=eq.${code}` },
+          (payload) => { if (payload.new && payload.new.code) applyKit(payload.new, true); }
+        )
+        .subscribe((state) => {
+          if (state === "SUBSCRIBED") setLive(true, "Live: " + code);
+          else if (state === "CLOSED" || state === "CHANNEL_ERROR" || state === "TIMED_OUT") setLive(false, "Sync lost");
+        });
     }
 
     async function loadFromSupabase() {
-      const code = document.getElementById("codeInput").value.trim().toUpperCase();
+      const code = $("codeInput").value.trim().toUpperCase();
       if (!code) return;
       statusEl.textContent = "Loading kit " + code + "...";
 
@@ -160,26 +490,37 @@
         .from("trailer_kits")
         .select("*")
         .eq("code", code)
-        .single();
+        .maybeSingle();
 
       if (error || !data) {
-        statusEl.textContent = "Code not found. Check code or pick files manually.";
+        statusEl.textContent = "Code not found. Check the code or pick files manually.";
+        setLive(false, "Not synced");
         return;
       }
 
-      document.getElementById("titleInput").value = data.title || "DRUM KIT";
-      if (data.cover_url) loadCoverFromUrl(data.cover_url);
-      if (data.audio_url) {
-        audioEl.src = data.audio_url;
-        audioEl.load();
-      }
-      statusEl.textContent = "Loaded: " + data.title;
+      currentCode = code;
+      applyKit(data, false);
+      subscribeToKit(code);
     }
 
+    async function copyShareLink() {
+      const code = currentCode || $("codeInput").value.trim().toUpperCase();
+      if (!code) { statusEl.textContent = "Load a kit first."; return; }
+      const link = location.origin + location.pathname + "?code=" + encodeURIComponent(code);
+      try {
+        await navigator.clipboard.writeText(link);
+        statusEl.textContent = "Link copied: " + link;
+      } catch (e) {
+        statusEl.textContent = link;
+      }
+    }
+
+    // ---------- MEDIA INPUTS ----------
     function loadCoverFromUrl(url) {
       const img = new Image();
       img.crossOrigin = "anonymous";
       img.onload = () => { coverImg = img; drawFrame(); };
+      img.onerror = () => { statusEl.textContent = "Cover image failed to load (check the bucket is public)."; };
       img.src = url;
     }
 
@@ -191,6 +532,7 @@
     function handleAudioUpload(e) {
       const file = e.target.files[0];
       if (!file) return;
+      if (isPlaying) togglePlay();
       audioEl.src = URL.createObjectURL(file);
       audioEl.load();
       statusEl.textContent = "Audio ready: " + file.name;
@@ -200,7 +542,7 @@
       const file = e.target.files[0];
       if (!file) return;
       const url = URL.createObjectURL(file);
-      document.getElementById("bgMode").value = "custom";
+      $("fxMode").value = "custom";
       if (file.type.startsWith("video/")) {
         customBgImg = null;
         customBgVideo = document.createElement("video");
@@ -208,7 +550,7 @@
         customBgVideo.loop = true;
         customBgVideo.muted = true;
         customBgVideo.playsInline = true;
-        customBgVideo.play();
+        customBgVideo.play().catch(() => {});
       } else {
         customBgVideo = null;
         const img = new Image();
@@ -217,76 +559,235 @@
       }
     }
 
+    function handleLeakUpload(e) {
+      const file = e.target.files[0];
+      if (!file) return;
+      leakVideo = document.createElement("video");
+      leakVideo.src = URL.createObjectURL(file);
+      leakVideo.loop = true;
+      leakVideo.muted = true;
+      leakVideo.playsInline = true;
+      leakVideo.play().catch(() => {});
+      statusEl.textContent = "Light leak overlay loaded.";
+    }
+
     function updateAspect() {
-      const isSquare = document.getElementById("aspectSelect").value === "1:1";
+      const isSquare = $("aspectSelect").value === "1:1";
       canvas.width = 1080;
       canvas.height = isSquare ? 1080 : 1920;
       drawFrame();
     }
 
+    // ---------- DRAWING HELPERS ----------
+    function hexToRgba(hex, alpha) {
+      const r = parseInt(hex.slice(1, 3), 16);
+      const g = parseInt(hex.slice(3, 5), 16);
+      const b = parseInt(hex.slice(5, 7), 16);
+      return `rgba(${r},${g},${b},${alpha})`;
+    }
+
+    function getFilterString() {
+      const sat = $("satSlider").value;
+      const con = $("conSlider").value;
+      const bri = $("briSlider").value;
+      const hue = $("hueSlider").value;
+      const sep = $("sepSlider").value;
+      return `saturate(${sat}%) contrast(${con}%) brightness(${bri}%) hue-rotate(${hue}deg) sepia(${sep}%)`;
+    }
+
+    // Brightness + warmth approximation for browsers without ctx.filter.
+    function applyFallbackGrade(w, h) {
+      const bri = Number($("briSlider").value);
+      const sep = Number($("sepSlider").value);
+      ctx.save();
+      if (bri < 100) {
+        ctx.fillStyle = `rgba(0,0,0,${(100 - bri) / 100})`;
+        ctx.fillRect(-60, -60, w + 120, h + 120);
+      } else if (bri > 100) {
+        ctx.fillStyle = `rgba(255,255,255,${(bri - 100) / 240})`;
+        ctx.fillRect(-60, -60, w + 120, h + 120);
+      }
+      if (sep > 0) {
+        ctx.globalCompositeOperation = "multiply";
+        ctx.fillStyle = `rgba(255,200,140,${(sep / 100) * 0.5})`;
+        ctx.fillRect(-60, -60, w + 120, h + 120);
+      }
+      ctx.restore();
+    }
+
+    function drawSharpened(source, dx, dy, dw, dh, sharpAmount) {
+      ctx.drawImage(source, dx, dy, dw, dh);
+      if (sharpAmount <= 0 || !FILTER_OK) return;
+
+      const size = Math.max(128, Math.min(720, Math.round(dw)));
+      sharpCanvas.width = size;
+      sharpCanvas.height = Math.max(64, Math.round(size * (dh / dw)));
+      sharpCtx.clearRect(0, 0, sharpCanvas.width, sharpCanvas.height);
+      sharpCtx.drawImage(source, 0, 0, sharpCanvas.width, sharpCanvas.height);
+
+      ctx.save();
+      ctx.globalCompositeOperation = "overlay";
+      ctx.globalAlpha = Math.min(0.42, (sharpAmount / 100) * 0.42);
+      ctx.filter = "contrast(165%) brightness(105%)";
+      ctx.drawImage(sharpCanvas, dx, dy, dw, dh);
+      ctx.restore();
+    }
+
+    // ---------- MAIN RENDER ----------
     function drawFrame() {
+      const nowMs = performance.now();
       const w = canvas.width;
       const h = canvas.height;
-      const t = (performance.now() - startTime) / 1000;
-      const energy = getAudioEnergy();
-      const bgMode = document.getElementById("bgMode").value;
+      const t = nowMs / 1000;
+      const { activeTitle, activeSub } = getActiveCardState(nowMs);
+      const { energy, bass, zoomBurst, flashCut } = getAudioMetrics(nowMs);
+      const fxMode = $("fxMode").value;
+      const tint = $("glowColor").value;
+      const sharp = Number($("shpSlider").value);
+      const strobeOn = $("strobeToggle").checked;
+      const grainOn = $("grainToggle").checked;
+      const filterStr = getFilterString();
 
-      ctx.fillStyle = "#080808";
-      ctx.fillRect(0, 0, w, h);
+      const kickHit = strobeOn && bass > 0.65 ? (bass - 0.65) * 3.2 : 0;
 
-      if (bgMode === "custom" && customBgVideo && customBgVideo.readyState >= 2) {
-        ctx.drawImage(customBgVideo, 0, 0, w, h);
-        ctx.fillStyle = "rgba(0,0,0,0.48)";
+      ctx.save();
+      if (zoomBurst > 0.01) {
+        const stageZoom = 1 + zoomBurst * 0.085;
+        ctx.translate(w / 2, h / 2);
+        ctx.scale(stageZoom, stageZoom);
+        ctx.translate(-w / 2, -h / 2);
+      }
+
+      if (kickHit > 0 || zoomBurst > 0.25) {
+        const shake = Math.max(kickHit * 15, zoomBurst * 16);
+        ctx.translate((Math.random() - 0.5) * shake, (Math.random() - 0.5) * shake);
+      }
+
+      // 1. BASE & SCENE BACKGROUND
+      ctx.fillStyle = "#060606";
+      ctx.fillRect(-60, -60, w + 120, h + 120);
+
+      ctx.save();
+      if (FILTER_OK) ctx.filter = filterStr;
+
+      if (fxMode === "custom" && customBgVideo && customBgVideo.readyState >= 2) {
+        drawSharpened(customBgVideo, 0, 0, w, h, sharp);
+        ctx.fillStyle = "rgba(0,0,0,0.45)";
         ctx.fillRect(0, 0, w, h);
-      } else if (bgMode === "custom" && customBgImg) {
-        ctx.drawImage(customBgImg, 0, 0, w, h);
-        ctx.fillStyle = "rgba(0,0,0,0.48)";
+      } else if (fxMode === "custom" && customBgImg) {
+        drawSharpened(customBgImg, 0, 0, w, h, sharp);
+        ctx.fillStyle = "rgba(0,0,0,0.45)";
         ctx.fillRect(0, 0, w, h);
-      } else if (bgMode === "grid") {
-        ctx.strokeStyle = "#222";
+      } else if (fxMode === "spotlight") {
+        const beamAngle = Math.sin(t * 0.9) * 0.35;
+        ctx.save();
+        ctx.translate(w / 2, -100);
+        ctx.rotate(beamAngle);
+        const beamGrad = ctx.createLinearGradient(0, 0, 0, h * 1.1);
+        beamGrad.addColorStop(0, hexToRgba(tint, 0.42 + energy * 0.35));
+        beamGrad.addColorStop(1, "rgba(0,0,0,0)");
+        ctx.fillStyle = beamGrad;
+        ctx.beginPath();
+        ctx.moveTo(-120, 0);
+        ctx.lineTo(120, 0);
+        ctx.lineTo(680, h * 1.1);
+        ctx.lineTo(-680, h * 1.1);
+        ctx.closePath();
+        ctx.fill();
+        ctx.restore();
+
+        ctx.fillStyle = hexToRgba(tint, 0.6);
+        for (const p of particles) {
+          const py = ((p.y - t * p.speedY) % 1 + 1) % 1;
+          const px = p.x + Math.sin(t + p.drift) * 0.02;
+          ctx.beginPath();
+          ctx.arc(px * w, py * h, p.r * (1 + energy * 0.8), 0, Math.PI * 2);
+          ctx.fill();
+        }
+      } else if (fxMode === "vhs") {
+        ctx.fillStyle = "#0b0b0b";
+        ctx.fillRect(0, 0, w, h);
+        const scanY = (t * 220) % h;
+        const barGrad = ctx.createLinearGradient(0, scanY - 60, 0, scanY + 60);
+        barGrad.addColorStop(0, "rgba(255,255,255,0)");
+        barGrad.addColorStop(0.5, "rgba(255,255,255,0.07)");
+        barGrad.addColorStop(1, "rgba(255,255,255,0)");
+        ctx.fillStyle = barGrad;
+        ctx.fillRect(0, scanY - 60, w, 120);
+      } else if (fxMode === "strobeGrid") {
+        ctx.strokeStyle = hexToRgba(tint, 0.25 + energy * 0.45);
         ctx.lineWidth = 2;
-        const step = 90;
-        const offset = (t * 45) % step;
+        const step = 96;
+        const offset = (t * 70) % step;
         for (let x = 0; x < w; x += step) {
           ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, h); ctx.stroke();
         }
         for (let y = offset; y < h; y += step) {
           ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(w, y); ctx.stroke();
         }
-      } else if (bgMode === "pulse") {
-        const radius = 320 + energy * 240;
-        const grad = ctx.createRadialGradient(w / 2, h * 0.42, 30, w / 2, h * 0.42, radius * 1.6);
-        grad.addColorStop(0, "#2b2b2b");
-        grad.addColorStop(1, "#050505");
-        ctx.fillStyle = grad;
-        ctx.fillRect(0, 0, w, h);
+      } else if (fxMode === "vinyl") {
+        const cx = w / 2;
+        const cy = h * 0.41;
+        const vinylR = Math.min(w * 0.42, 440);
+        ctx.save();
+        ctx.translate(cx, cy);
+        ctx.rotate(t * 1.4);
+        ctx.fillStyle = "#111";
+        ctx.beginPath();
+        ctx.arc(0, 0, vinylR, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.strokeStyle = hexToRgba(tint, 0.35);
+        ctx.lineWidth = 2;
+        for (let r = vinylR * 0.45; r < vinylR * 0.92; r += 26) {
+          ctx.beginPath(); ctx.arc(0, 0, r, 0, Math.PI * 2); ctx.stroke();
+        }
+        ctx.restore();
       } else {
+        const rad = 360 + energy * 240;
+        const glow = ctx.createRadialGradient(w / 2, h * 0.38, 40, w / 2, h * 0.38, rad * 1.6);
+        glow.addColorStop(0, hexToRgba(tint, 0.35));
+        glow.addColorStop(1, "rgba(0,0,0,0)");
+        ctx.fillStyle = glow;
+        ctx.fillRect(0, 0, w, h);
+
         if (freqData && isPlaying) {
           const barCount = 32;
           const totalW = w * 0.72;
           const startX = (w - totalW) / 2;
           const gap = totalW / barCount;
-          const baseY = h * 0.76;
-          ctx.fillStyle = "#2b2b2b";
+          const baseY = h * 0.78;
+          ctx.fillStyle = hexToRgba(tint, 0.7);
           for (let i = 0; i < barCount; i++) {
             const val = (freqData[i] || 0) / 255;
-            const barH = Math.max(10, val * 160);
-            ctx.fillRect(startX + i * gap, baseY - barH / 2, gap * 0.65, barH);
+            const barH = Math.max(10, val * 175);
+            ctx.fillRect(startX + i * gap, baseY - barH / 2, gap * 0.62, barH);
           }
         }
       }
 
-      const baseSize = Math.min(w * 0.66, 700);
-      const scale = 1 + energy * 0.05;
+      // 2. COVER ART
+      const baseSize = Math.min(w * 0.65, 690);
+      const scale = 1 + bass * 0.055 + zoomBurst * 0.14;
       const artSize = baseSize * scale;
       const artX = (w - artSize) / 2;
-      const artY = h * 0.22 + (baseSize - artSize) / 2;
+      const artY = h * 0.21 + (baseSize - artSize) / 2;
 
-      ctx.fillStyle = "#1a1a1a";
-      ctx.fillRect(artX - 8, artY - 8, artSize + 16, artSize + 16);
+      ctx.save();
+      ctx.shadowColor = hexToRgba(tint, Math.min(1, 0.6 + energy * 0.4 + zoomBurst * 0.35));
+      ctx.shadowBlur = 45 + energy * 55 + zoomBurst * 60;
+      ctx.fillStyle = "#161616";
+      ctx.fillRect(artX - 6, artY - 6, artSize + 12, artSize + 12);
+      ctx.restore();
 
       if (coverImg) {
-        ctx.drawImage(coverImg, artX, artY, artSize, artSize);
+        if ((fxMode === "vhs" || zoomBurst > 0.25) && (kickHit > 0.1 || zoomBurst > 0.2)) {
+          const split = Math.max(kickHit * 18, zoomBurst * 22);
+          ctx.globalAlpha = 0.55;
+          ctx.drawImage(coverImg, artX - split, artY, artSize, artSize);
+          ctx.drawImage(coverImg, artX + split, artY, artSize, artSize);
+          ctx.globalAlpha = 1;
+        }
+        drawSharpened(coverImg, artX, artY, artSize, artSize, sharp);
       } else {
         ctx.fillStyle = "#111";
         ctx.fillRect(artX, artY, artSize, artSize);
@@ -296,18 +797,72 @@
         ctx.fillText("COVER ART", w / 2, artY + artSize / 2);
       }
 
-      const title = document.getElementById("titleInput").value.toUpperCase();
-      const sub = document.getElementById("subInput").value.toUpperCase();
+      ctx.restore(); // end filtered group
+
+      if (!FILTER_OK) applyFallbackGrade(w, h);
+
+      // 3. ACTIVE TITLE & SUBTITLE (SINGLE OR SEQUENCE CARD)
       const textAnchorY = artY + artSize + 95;
 
-      ctx.fillStyle = "#ffffff";
       ctx.textAlign = "center";
-      ctx.font = "900 62px sans-serif";
-      ctx.fillText(title, w / 2, textAnchorY, w - 100);
+      ctx.font = "900 64px sans-serif";
+      if (fxMode === "vhs" && kickHit > 0.1) {
+        ctx.fillStyle = "rgba(255,40,80,0.75)";
+        ctx.fillText(activeTitle, w / 2 - kickHit * 10, textAnchorY, w - 100);
+        ctx.fillStyle = "rgba(40,240,255,0.75)";
+        ctx.fillText(activeTitle, w / 2 + kickHit * 10, textAnchorY, w - 100);
+      }
+      ctx.fillStyle = "#ffffff";
+      ctx.fillText(activeTitle, w / 2, textAnchorY, w - 100);
 
-      ctx.fillStyle = "#9a9a9a";
-      ctx.font = "600 32px sans-serif";
-      ctx.fillText(sub, w / 2, textAnchorY + 58, w - 100);
+      ctx.fillStyle = hexToRgba(tint, 0.92);
+      ctx.font = "700 32px sans-serif";
+      ctx.fillText(activeSub, w / 2, textAnchorY + 58, w - 100);
+
+      // 4. OPTIONAL LIGHT LEAK OVERLAY
+      if (leakVideo && leakVideo.readyState >= 2) {
+        ctx.save();
+        ctx.globalCompositeOperation = "screen";
+        ctx.globalAlpha = 0.75;
+        ctx.drawImage(leakVideo, 0, 0, w, h);
+        ctx.restore();
+      }
+
+      // 5. SCANLINES, FILM GRAIN & VIGNETTE
+      if (fxMode === "vhs") {
+        ctx.fillStyle = "rgba(0,0,0,0.22)";
+        for (let y = 0; y < h; y += 6) ctx.fillRect(0, y, w, 2);
+      }
+
+      if (grainOn) {
+        if (isPlaying && Math.random() > 0.4) refreshGrain();
+        ctx.save();
+        ctx.globalCompositeOperation = "overlay";
+        for (let gx = 0; gx < w; gx += 180) {
+          for (let gy = 0; gy < h; gy += 180) {
+            ctx.drawImage(grainCanvas, gx, gy);
+          }
+        }
+        ctx.restore();
+
+        const vig = ctx.createRadialGradient(w / 2, h / 2, w * 0.35, w / 2, h / 2, h * 0.72);
+        vig.addColorStop(0, "rgba(0,0,0,0)");
+        vig.addColorStop(1, "rgba(0,0,0,0.68)");
+        ctx.fillStyle = vig;
+        ctx.fillRect(0, 0, w, h);
+      }
+
+      // 6. FLASH CUT & BASS STROBE
+      if (flashCut > 0.02) {
+        ctx.fillStyle = `rgba(255,255,255,${Math.min(0.65, flashCut)})`;
+        ctx.fillRect(-40, -40, w + 80, h + 80);
+      }
+      if (kickHit > 0.15) {
+        ctx.fillStyle = hexToRgba(tint, Math.min(0.24, kickHit * 0.16));
+        ctx.fillRect(-40, -40, w + 80, h + 80);
+      }
+
+      ctx.restore();
     }
 
     function loop() {
@@ -315,8 +870,9 @@
       if (isPlaying) animId = requestAnimationFrame(loop);
     }
 
+    // ---------- PLAYBACK ----------
     async function togglePlay() {
-      const btn = document.getElementById("playBtn");
+      const btn = $("playBtn");
       if (isPlaying) {
         isPlaying = false;
         audioEl.pause();
@@ -326,6 +882,8 @@
       } else {
         setupAudioGraph();
         if (audioCtx && audioCtx.state === "suspended") await audioCtx.resume();
+        lastCardIndex = -1;
+        playStart = performance.now();
         isPlaying = true;
         audioEl.currentTime = 0;
         audioEl.play().catch(() => {});
@@ -334,11 +892,37 @@
       }
     }
 
+    // ---------- EXPORT ----------
+    function pickMimeType() {
+      const options = [
+        "video/mp4",
+        "video/webm;codecs=vp9,opus",
+        "video/webm;codecs=vp8,opus",
+        "video/webm"
+      ];
+      return options.find(o => window.MediaRecorder && MediaRecorder.isTypeSupported(o)) || "";
+    }
+
+    function stopExport() {
+      clearTimeout(exportTimer);
+      exportTimer = null;
+      if (activeRecorder && activeRecorder.state !== "inactive") activeRecorder.stop();
+      audioEl.pause();
+    }
+
     async function exportTrailer() {
-      const exportBtn = document.getElementById("exportBtn");
+      if (!window.MediaRecorder) {
+        statusEl.textContent = "This browser can't record video. Try Chrome, or Safari 14.1+.";
+        return;
+      }
+      if (activeRecorder && activeRecorder.state !== "inactive") return;
+
+      const exportBtn = $("exportBtn");
       exportBtn.disabled = true;
       exportBtn.textContent = "Recording...";
       statusEl.textContent = "Recording clip in real time...";
+
+      if (isPlaying) { isPlaying = false; cancelAnimationFrame(animId); audioEl.pause(); }
 
       setupAudioGraph();
       if (audioCtx && audioCtx.state === "suspended") await audioCtx.resume();
@@ -350,33 +934,40 @@
       }
       const combinedStream = new MediaStream(tracks);
 
-      const mimeType = MediaRecorder.isTypeSupported("video/mp4")
-        ? "video/mp4"
-        : "video/webm";
-      const recorder = new MediaRecorder(combinedStream, { mimeType });
+      const mimeType = pickMimeType();
+      const recorder = new MediaRecorder(combinedStream, mimeType ? { mimeType } : undefined);
+      activeRecorder = recorder;
       const chunks = [];
+      const finalType = recorder.mimeType || mimeType || "video/webm";
 
       recorder.ondataavailable = (e) => { if (e.data.size > 0) chunks.push(e.data); };
       recorder.onstop = () => {
-        const blob = new Blob(chunks, { type: mimeType });
+        const blob = new Blob(chunks, { type: finalType });
         const url = URL.createObjectURL(blob);
         const a = document.createElement("a");
         a.href = url;
-        const safeTitle = (document.getElementById("titleInput").value || "trailer").replace(/[^a-z0-9_-]/gi, "_");
-        a.download = safeTitle + (mimeType === "video/mp4" ? ".mp4" : ".webm");
+        const safeTitle = ($("titleInput").value || "trailer").replace(/[^a-z0-9_-]/gi, "_");
+        a.download = safeTitle + (finalType.includes("mp4") ? ".mp4" : ".webm");
+        document.body.appendChild(a);
         a.click();
+        a.remove();
 
         exportBtn.disabled = false;
         exportBtn.textContent = "Export Clip";
-        statusEl.textContent = "Saved! Check your phone's Downloads or Files app.";
+        statusEl.textContent = "Saved! Check your Downloads or Files app.";
         isPlaying = false;
-        document.getElementById("playBtn").textContent = "Play Preview";
+        $("playBtn").textContent = "Play Preview";
         cancelAnimationFrame(animId);
+        activeRecorder = null;
+        drawFrame();
       };
 
+      lastCardIndex = -1;
+      playStart = performance.now();
       isPlaying = true;
-      document.getElementById("playBtn").textContent = "Stop";
+      $("playBtn").textContent = "Stop";
       audioEl.currentTime = 0;
+      audioEl.onended = stopExport;
       audioEl.play().catch(() => {});
       loop();
       recorder.start();
@@ -385,10 +976,7 @@
         ? Math.min(audioEl.duration * 1000, 15000)
         : 10000;
 
-      setTimeout(() => {
-        if (recorder.state !== "inactive") recorder.stop();
-        audioEl.pause();
-      }, durationMs);
+      exportTimer = setTimeout(stopExport, durationMs);
     }
   </script>
 </body>
